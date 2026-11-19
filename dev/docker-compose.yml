@@ -21,12 +21,14 @@ services:
       # themes and plugins
       - ../themes/MapasPA:/var/www/src/themes/MapasPA
       - ../plugins/MapasBlame:/var/www/src/plugins/MapasBlame
+      - ../plugins/PCacheRepair:/var/www/src/plugins/PCacheRepair
       - ../plugins/MultipleLocalAuth:/var/www/src/plugins/MultipleLocalAuth
       - ../plugins/AdminLoginAsUser:/var/www/src/plugins/AdminLoginAsUser
       - ../plugins/CreateGeoDivisions:/var/www/src/plugins/CreateGeoDivisions
       - ../plugins/SettingsPa:/var/www/src/plugins/SettingsPa
       - ../plugins/SpamDetector:/var/www/src/plugins/SpamDetector
       - ../plugins/ValuersManagement:/var/www/src/plugins/ValuersManagement
+      - ../plugins/ConectaEnte:/var/www/src/plugins/ConectaEnte
 
     environment:
       - PENDING_PCACHE_RECREATION_INTERVAL=3
@@ -39,7 +41,10 @@ services:
       - MAILER_FROM=sysadmin@localhost
 
       - BUILD_ASSETS=1
-      
+
+      # ConectaEnte: live fala com o CultBR (default do plugin é dev/simulado)
+      - CONECTAENTE_MODE=live
+     
     depends_on:
       - db
       - redis
