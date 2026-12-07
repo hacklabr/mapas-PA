@@ -10,6 +10,8 @@ $config_plugins = [
         'Analytics',
         'Accessibility',
         'SpamDetector',
+        'PCacheRepair',
+        'ConectaEnte',
 
         'MapasBlame' => [
             'namespace' => 'MapasBlame',
@@ -26,6 +28,8 @@ $config_plugins = [
                 'agent_required_fields' => [
                     'emailPrivado' => true,
                     'telefone1' => true,
+                ],
+                'agent_edit_location_required_fields' => [
                     'En_Estado' => true,
                     'En_Municipio' => true,
                 ],
@@ -41,6 +45,7 @@ $config_plugins = [
                 "images_size_home" => "60%",
                 "action_home_text" => 'Acessar edital',
                 "action_home_link" => 'https://mapacultural.pa.gov.br/oportunidade/539/',
+                "remove_other_segment" => env("REMOVE_OTHER_SEGMENT", false),
             ]
         ],
         

@@ -29,6 +29,10 @@ class Plugin extends \MapasCulturais\Plugin
             "action_home_text" => env("HC_TEXT_ACTIONS_HOME", ""),
 
             "action_home_link" => env("HC_LINK_ACTIONS_HOME", "#"),
+
+            "remove_other_segment" => env("REMOVE_OTHER_SEGMENT", false),
+
+            'agent_edit_location_required_fields' => [],
         ];
 
         parent::__construct($config);
@@ -100,7 +104,39 @@ class Plugin extends \MapasCulturais\Plugin
             foreach($self->config['agent_required_fields'] as $field => $bool){
                 $metadata[$field]->is_required = $bool;
             }
+
+            $requiredMessage = i::__('O campo é obrigatório');
+            foreach ($self->config['agent_edit_location_required_fields'] as $field => $bool) {
+                if (!$bool || !isset($metadata[$field])) {
+                    continue;
+                }
+                $metadata[$field]->config['should_validate'] = function ($entity, $value) use ($requiredMessage) {
+                    if (!$entity->id) {
+                        return false;
+                    }
+                    if ($value === null || $value === '' || (is_array($value) && count($value) === 0)) {
+                        return $requiredMessage;
+                    }
+                    return false;
+                };
+            }
         }, 10000);
+
+        // Marca Estado/Município como obrigatórios na edição.
+        $app->hook('GET(agent.edit):before', function () use ($app, $self) {
+            $self->applyAgentEditLocationRequired($app, true);
+        }, 10000);
+
+        $app->hook('entity(Agent).propertiesMetadata', function (&$result) use ($app, $self) {
+            if (!$self->isAgentEditRequest($app)) {
+                return;
+            }
+            foreach ($self->config['agent_edit_location_required_fields'] as $field => $required) {
+                if ($required && isset($result[$field])) {
+                    $result[$field]['required'] = true;
+                }
+            }
+        });
 
         $app->hook("<<GET|POST|PATCH|PUT>>(agent.<<*>>):before", function () use ($app, $self) {
             $entity = $this->requestedEntity;
@@ -114,6 +150,52 @@ class Plugin extends \MapasCulturais\Plugin
            
         }, 10000);
 
+        // Adiciona a coluna "Divisão geográfica do responsável – RI" ao lado da coluna "País"
+        $app->hook('component(opportunity-registrations-table).additionalHeaders', function (&$defaultHeaders, &$default_select, &$available_fields) use ($app) {
+            $geoRiHeader = [
+                'text' => 'Divisão geográfica do responsável – RI',
+                'value' => 'owner?.geoRI',
+                'slug' => 'geoRI',
+            ];
+
+            $insertPos = null;
+            foreach ($defaultHeaders as $i => $header) {
+                if (($header['value'] ?? null) === 'owner?.geoPais') {
+                    $insertPos = $i + 1;
+                    break;
+                }
+            }
+            if ($insertPos !== null) {
+                array_splice($defaultHeaders, $insertPos, 0, [$geoRiHeader]);
+            } else {
+                $defaultHeaders[] = $geoRiHeader;
+            }
+
+            $default_select = preg_replace(
+                '/owner\.\{([^}]+)\}/',
+                'owner.{$1,geoRI}',
+                $default_select
+            );
+        });
+
+        // Coloca a coluna "Divisão geográfica do responsável – RI" ao lado da coluna "País"
+        $app->hook('SpreadsheetJob(registrations-spreadsheets).getHeader:after', function ($job, &$result) {
+            if (!isset($result['ownerGeoRI'])) {
+                return;
+            }
+            
+            $label = i::__('Divisão geográfica do responsável – RI');
+            $ordered = [];
+            foreach ($result as $key => $value) {
+                if ($key === 'ownerGeoRI') {
+                    $ordered['geoRI'] = $label;
+                    continue;
+                }
+                $ordered[$key] = $value;
+            }
+            $result = $ordered;
+        });
+
         $this->reopenEvaluations();
     }
 
@@ -126,33 +208,62 @@ class Plugin extends \MapasCulturais\Plugin
         $app->registerController('pasettings', Controller::class);
     }
 
+    protected function isAgentEditRequest(App $app): bool
+    {
+        $controller = $app->view->controller ?? null;
+
+        return $controller
+            && ($controller->id ?? '') === 'agent'
+            && ($controller->action ?? '') === 'edit';
+    }
+
+    protected function applyAgentEditLocationRequired(App $app, bool $required): void
+    {
+        $metadata = $app->getRegisteredMetadata(Agent::class);
+
+        foreach ($this->config['agent_edit_location_required_fields'] as $field => $bool) {
+            if ($bool && isset($metadata[$field])) {
+                $metadata[$field]->is_required = $required;
+            }
+        }
+    }
+
     public function registerTaxonomies()
     {
         $app = App::i();
 
-        $def = new \MapasCulturais\Definitions\Taxonomy(55, 'segmento','Segmento cultural',  [
-                "Artes Visuais",
-                "Artesanato",
-                "Audiovisual",
-                "Circo",
-                "Cultura Alimentar",
-                "Cultura Digital",
-                "Cultura Gospel",
-                "Cultura Urbana e Periférica",
-                "Culturas Afro-Brasileiras",
-                "Culturas Indígenas",
-                "Culturas Populares",
-                "Dança",
-                "Livro e Leitura",
-                "Moda e Design",
-                "Museus e Memoriais de Base Comunitária",
-                "Música",
-                "Outros",
-                "Patrimônio Cultural Imaterial",
-                "Patrimônio Cultural Material",
-                "Pontos e Pontões de Cultura",
-                "Teatro",
-            ]
+        $segmento_options = [
+            "Artes Visuais",
+            "Artesanato",
+            "Audiovisual",
+            "Circo",
+            "Cultura Alimentar",
+            "Cultura Digital",
+            "Cultura Gospel",
+            "Cultura Urbana e Periférica",
+            "Culturas Afro-Brasileiras",
+            "Culturas Indígenas",
+            "Culturas Populares",
+            "Dança",
+            "Livro e Leitura",
+            "Moda e Design",
+            "Museus e Memoriais de Base Comunitária",
+            "Música",
+            "Patrimônio Cultural Imaterial",
+            "Patrimônio Cultural Material",
+            "Pontos e Pontões de Cultura",
+            "Teatro",
+        ];
+
+        // Insere "Outros" entre "Música" e "Patrimônio Cultural Imaterial"
+        if(!$this->config['remove_other_segment']) {
+            array_splice($segmento_options, 16, 0, "Outros");
+        }
+
+        $def = new \MapasCulturais\Definitions\Taxonomy(55, 'segmento','Segmento cultural',  $segmento_options,
+            
+            i::__("Você deve informar ao menos um Segmento cultural"),
+            ['MapasCulturais\Entities\Agent']
         );
 
         $app->registerTaxonomy(Agent::class, $def);
